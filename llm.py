@@ -69,21 +69,50 @@ def _to_openai_messages(messages):
     return out
 
 
+# Groq free tier allows about 8,000 tokens per minute per request, so keep every request small.
+TOKEN_BUDGET = int(os.getenv("TOKEN_BUDGET", "7000"))
+MAX_OUTPUT = int(os.getenv("MAX_OUTPUT", "2500"))
+
+
+def _est_tokens(messages):
+    return sum(len(str(m.get("content") or "")) for m in messages) // 3 + 50 * len(messages)
+
+
+def _shrink(messages, factor=0.7):
+    """Cut the longest message so the request fits the free-tier limit."""
+    i = max(range(len(messages)), key=lambda k: len(str(messages[k].get("content") or "")))
+    text = str(messages[i].get("content") or "")
+    messages[i]["content"] = text[: int(len(text) * factor)] + "\n...(shortened to fit the free limit)"
+
+
 def _groq_chat(model, messages, tools=None, options=None, **_ignored):
+    import time
     import requests
 
-    body = {"model": model, "messages": _to_openai_messages(messages)}
+    msgs = _to_openai_messages(messages)
+    while _est_tokens(msgs) > TOKEN_BUDGET - MAX_OUTPUT:
+        _shrink(msgs)
+    body = {"model": model, "messages": msgs, "max_completion_tokens": MAX_OUTPUT}
     if tools:
         body["tools"] = [_tool_schema(t) for t in tools]
     if options and "temperature" in options:
         body["temperature"] = options["temperature"]
 
-    r = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {GROQ_KEY}"},
-        json=body,
-        timeout=120,
-    )
+    for attempt in range(5):
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {GROQ_KEY}"},
+            json=body,
+            timeout=120,
+        )
+        if r.status_code == 413:          # too large: cut and retry
+            _shrink(msgs, 0.5)
+            continue
+        if r.status_code == 429:          # per-minute limit: wait and retry
+            wait = float(r.headers.get("retry-after", "10") or 10)
+            time.sleep(min(max(wait, 2), 30))
+            continue
+        break
     if r.status_code != 200:
         raise RuntimeError(f"Groq error {r.status_code}: {r.text[:300]}")
     msg = r.json()["choices"][0]["message"]
