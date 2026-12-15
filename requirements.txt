@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+ollama
+requests
+beautifulsoup4
+pydantic
+python-multipart
+pypdf
+python-docx
+openpyxl
+pandas
+fpdf2

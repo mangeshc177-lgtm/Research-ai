@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diamond AI Agent by Mangesh Chorge</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+</head>
+
+<body>
+    <div class="app-shell">
+
+        <!-- Header -->
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon">✦</div>
+                <div>
+                    <h1>Diamond AI Agent</h1>
+                    <p>Intelligent Research Agent</p>
+                </div>
+            </div>
+
+            <div class="system-status">
+                <span class="status-dot"></span>
+                <span>Ready</span>
+            </div>
+        </header>
+
+        <!-- Main -->
+        <main>
+            <section class="hero">
+                <div class="eyebrow">AI-POWERED RESEARCH</div>
+                <h2>Turn a question into <span>deep research.</span></h2>
+                <p class="hero-text">
+                    Enter a topic and let your Research AI Agent plan, investigate, verify, and synthesize findings.
+                </p>
+            </section>
+
+            <!-- Research Input -->
+            <section class="research-card">
+                <label for="topic">Research topic</label>
+                <textarea id="topic" placeholder="Example: Impact of Generative AI on Software Development"></textarea>
+
+                <div class="upload-row">
+                    <input type="file" id="fileInput" accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.md" hidden>
+                    <button type="button" id="uploadButton" class="ghost-button">&#8679; Upload document</button>
+                    <span id="fileInfo" class="file-info">Optional: attach a PDF, Word, Excel, CSV or TXT file and the agent will research from it.</span>
+                    <button type="button" id="removeFile" class="ghost-button small hidden">Remove</button>
+                </div>
+
+                <div class="input-footer">
+                    <span id="characterCount">0 characters</span>
+                    <button id="researchButton">
+                        <span>✦</span> Start Research
+                    </button>
+                </div>
+            </section>
+
+            <!-- Capabilities -->
+            <section class="capabilities">
+                <div class="capability">
+                    <span class="capability-icon">◇</span>
+                    <div>
+                        <strong>Planning</strong>
+                        <small>Structured research</small>
+                    </div>
+                </div>
+
+                <div class="capability">
+                    <span class="capability-icon">◌</span>
+                    <div>
+                        <strong>Research</strong>
+                        <small>Information gathering</small>
+                    </div>
+                </div>
+
+                <div class="capability">
+                    <span class="capability-icon">✓</span>
+                    <div>
+                        <strong>Verification</strong>
+                        <small>Evidence checking</small>
+                    </div>
+                </div>
+
+                <div class="capability">
+                    <span class="capability-icon">▤</span>
+                    <div>
+                        <strong>Synthesis</strong>
+                        <small>Final report</small>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Progress -->
+            <section id="progressSection" class="result-card hidden">
+                <div class="section-heading">
+                    <div>
+                        <span class="section-label">RESEARCH ACTIVITY</span>
+                        <h3>Working on your research</h3>
+                    </div>
+                    <div id="researchSpinner" class="spinner"></div>
+                </div>
+
+                <div class="progress-line">
+                    <div id="progressBar" class="progress-fill"></div>
+                </div>
+
+                <div id="status" class="research-status">Preparing research...</div>
+                <div id="activity" class="activity-list"></div>
+            </section>
+
+            <!-- Result -->
+            <section id="resultSection" class="result-section hidden">
+                <div class="report-header">
+                    <div>
+                        <span class="report-label">AI RESEARCH REPORT</span>
+                        <h1>Research Results</h1>
+                    </div>
+                    <div class="report-actions">
+                        <div class="report-status">✓ Completed</div>
+                        <button type="button" id="pdfButton" class="pdf-button">&#8681; Download PDF</button>
+                    </div>
+                </div>
+
+                <div id="reportContent" class="report-content"></div>
+            </section>
+
+            <!-- Error -->
+            <div id="error" class="error-message hidden"></div>
+        </main>
+
+        <footer>&copy; 2026 Mangesh Chorge, Diamond Academy, Wai. All rights reserved. &nbsp;|&nbsp; +91 98921 43986 &nbsp;|&nbsp; mangeshc177@gmail.com</footer>
+    </div>
+
+    <!-- Script loaded at the bottom of <body> for guaranteed DOM readiness -->
+    <script src="/static/app.js"></script>
+</body>
+</html>
