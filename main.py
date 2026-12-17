@@ -111,6 +111,33 @@ def document_report(topic: str, doc: dict) -> str:
     return response.message.content
 
 
+# ---------------------------------------------------------------- file links
+# Inside Google Sites the app runs in a frame where direct downloads are often blocked.
+# With ?link=1 a route keeps the file for a while and returns a link the browser opens in a new tab.
+FILES = OrderedDict()   # file_id -> (bytes, media_type, filename)
+
+
+def _deliver(data: bytes, media_type: str, filename: str, link: bool):
+    if not link:
+        return Response(content=data, media_type=media_type,
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    file_id = uuid.uuid4().hex
+    FILES[file_id] = (data, media_type, filename)
+    while len(FILES) > 8:   # keep memory small on the free server
+        FILES.popitem(last=False)
+    return {"url": f"/file/{file_id}", "name": filename}
+
+
+@app.get("/file/{file_id}")
+async def get_file(file_id: str):
+    item = FILES.get(file_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="This file has expired. Please create it again.")
+    data, media_type, filename = item
+    return Response(content=data, media_type=media_type,
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 class PdfRequest(BaseModel):
     title: str = "Diamond AI Agent Report"
     markdown: str
@@ -118,12 +145,11 @@ class PdfRequest(BaseModel):
 
 # ---------------------------------------------------------------- NEW: download any report as PDF
 @app.post("/pdf")
-async def pdf(req: PdfRequest):
+async def pdf(req: PdfRequest, link: bool = False):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to download yet.")
     data = await run_in_threadpool(markdown_to_pdf, req.title, req.markdown)
-    return Response(content=data, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Report.pdf"'})
+    return _deliver(data, "application/pdf", "Diamond_AI_Report.pdf", link)
 
 
 class MediaRequest(BaseModel):
@@ -134,56 +160,50 @@ class MediaRequest(BaseModel):
 
 # ---------------------------------------------------------------- NEW: report as MP3 audio
 @app.post("/audio")
-async def audio(req: MediaRequest):
+async def audio(req: MediaRequest, link: bool = False):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to read yet.")
     try:
         data = await run_in_threadpool(make_audio, req.title, req.markdown, req.lang)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio failed: {exc}")
-    return Response(content=data, media_type="audio/mpeg",
-                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Audio.mp3"'})
+    return _deliver(data, "audio/mpeg", "Diamond_AI_Audio.mp3", link)
 
 
 # ---------------------------------------------------------------- NEW: report as MP4 explainer video
 @app.post("/video")
-async def video(req: MediaRequest):
+async def video(req: MediaRequest, link: bool = False):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to turn into a video yet.")
     try:
         data = await run_in_threadpool(make_video, req.title, req.markdown, req.lang)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video failed: {exc}")
-    return Response(content=data, media_type="video/mp4",
-                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Video.mp4"'})
+    return _deliver(data, "video/mp4", "Diamond_AI_Video.mp4", link)
 
 
 # ---------------------------------------------------------------- NEW: report as PowerPoint
 @app.post("/ppt")
-async def ppt(req: PdfRequest):
+async def ppt(req: PdfRequest, link: bool = False):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to turn into slides yet.")
     try:
         data = await run_in_threadpool(make_pptx, req.title, req.markdown)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PowerPoint failed: {exc}")
-    return Response(content=data,
-                    media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Slides.pptx"'})
+    return _deliver(data, "application/vnd.openxmlformats-officedocument.presentationml.presentation", "Diamond_AI_Slides.pptx", link)
 
 
 # ---------------------------------------------------------------- NEW: report as Power BI-ready Excel
 @app.post("/powerbi")
-async def powerbi(req: PdfRequest):
+async def powerbi(req: PdfRequest, link: bool = False):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to export yet.")
     try:
         data = await run_in_threadpool(make_powerbi_xlsx, req.title, req.markdown)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Power BI export failed: {exc}")
-    return Response(content=data,
-                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_PowerBI_Data.xlsx"'})
+    return _deliver(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Diamond_AI_PowerBI_Data.xlsx", link)
 
 
 @app.get("/research")
