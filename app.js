@@ -66,7 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!lastReport) { alert("Run a research first."); return; }
         const old = button.textContent;
         button.disabled = true;
-        button.textContent = kind === "video" ? "Making video (1-3 min)..." : "Making audio...";
+        button.textContent = ({video: "Making video (1-3 min)...", audio: "Making audio...", ppt: "Making slides...", powerbi: "Making Power BI file..."})[kind] || "Working...";
         try {
             const r = await fetch("/" + kind, {
                 method: "POST",
@@ -94,6 +94,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const videoBtn = document.getElementById("videoButton");
     audioBtn.addEventListener("click", () => downloadMedia("audio", audioBtn, "Diamond_AI_Audio.mp3"));
     videoBtn.addEventListener("click", () => downloadMedia("video", videoBtn, "Diamond_AI_Video.mp4"));
+    const pptBtn = document.getElementById("pptButton");
+    const pbiBtn = document.getElementById("powerbiButton");
+    pptBtn.addEventListener("click", () => downloadMedia("ppt", pptBtn, "Diamond_AI_Slides.pptx"));
+    pbiBtn.addEventListener("click", () => downloadMedia("powerbi", pbiBtn, "Diamond_AI_PowerBI_Data.xlsx"));
 
     // Input character counter
     topicInput.addEventListener("input", () => {

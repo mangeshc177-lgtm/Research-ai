@@ -17,6 +17,7 @@ from schemas import ChatRequest, ChatResponse
 from tools import get_verified_research_notes
 from docs import extract_text, markdown_to_pdf
 from media import make_audio, make_video
+from office import make_pptx, make_powerbi_xlsx
 from llm import chat, MODEL
 
 DOCS = OrderedDict()   # uploaded documents: doc_id -> {"name", "text"}
@@ -155,6 +156,34 @@ async def video(req: MediaRequest):
         raise HTTPException(status_code=500, detail=f"Video failed: {exc}")
     return Response(content=data, media_type="video/mp4",
                     headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Video.mp4"'})
+
+
+# ---------------------------------------------------------------- NEW: report as PowerPoint
+@app.post("/ppt")
+async def ppt(req: PdfRequest):
+    if not req.markdown.strip():
+        raise HTTPException(status_code=400, detail="Nothing to turn into slides yet.")
+    try:
+        data = await run_in_threadpool(make_pptx, req.title, req.markdown)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PowerPoint failed: {exc}")
+    return Response(content=data,
+                    media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Slides.pptx"'})
+
+
+# ---------------------------------------------------------------- NEW: report as Power BI-ready Excel
+@app.post("/powerbi")
+async def powerbi(req: PdfRequest):
+    if not req.markdown.strip():
+        raise HTTPException(status_code=400, detail="Nothing to export yet.")
+    try:
+        data = await run_in_threadpool(make_powerbi_xlsx, req.title, req.markdown)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Power BI export failed: {exc}")
+    return Response(content=data,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_PowerBI_Data.xlsx"'})
 
 
 @app.get("/research")
