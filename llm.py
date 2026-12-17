@@ -86,7 +86,8 @@ def _shrink(messages, factor=0.7):
 
 
 # Backup Groq models (free tier), used in order when the main one hits its daily limit
-BACKUP_MODELS = ["llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+BACKUP_MODELS = ["openai/gpt-oss-20b", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct",
+                 "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
 
 def _groq_chat(model, messages, tools=None, options=None, **_ignored):
@@ -104,7 +105,7 @@ def _groq_chat(model, messages, tools=None, options=None, **_ignored):
 
     # When a model's DAILY free limit is used up, move on to the next model.
     models = [model] + [m for m in BACKUP_MODELS if m != model]
-    for attempt in range(8):
+    for attempt in range(12):
         body["model"] = models[0]
         r = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
@@ -114,6 +115,11 @@ def _groq_chat(model, messages, tools=None, options=None, **_ignored):
         )
         if r.status_code == 413:          # too large: cut and retry
             _shrink(msgs, 0.5)
+            continue
+        if r.status_code in (400, 404) and "model" in r.text and len(models) > 1 \
+                and ("model_not_found" in r.text or "decommissioned" in r.text or "does not exist" in r.text):
+            print(f"Groq model {models[0]} not available, switching to {models[1]}")
+            models.pop(0)
             continue
         if r.status_code == 429 and ("per day" in r.text or "(RPD)" in r.text or "(TPD)" in r.text) \
                 and len(models) > 1:      # daily limit: switch model
