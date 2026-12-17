@@ -85,6 +85,10 @@ def _shrink(messages, factor=0.7):
     messages[i]["content"] = text[: int(len(text) * factor)] + "\n...(shortened to fit the free limit)"
 
 
+# Backup Groq models (free tier), used in order when the main one hits its daily limit
+BACKUP_MODELS = ["llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+
+
 def _groq_chat(model, messages, tools=None, options=None, **_ignored):
     import time
     import requests
@@ -98,7 +102,10 @@ def _groq_chat(model, messages, tools=None, options=None, **_ignored):
     if options and "temperature" in options:
         body["temperature"] = options["temperature"]
 
-    for attempt in range(5):
+    # When a model's DAILY free limit is used up, move on to the next model.
+    models = [model] + [m for m in BACKUP_MODELS if m != model]
+    for attempt in range(8):
+        body["model"] = models[0]
         r = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {GROQ_KEY}"},
@@ -107,6 +114,11 @@ def _groq_chat(model, messages, tools=None, options=None, **_ignored):
         )
         if r.status_code == 413:          # too large: cut and retry
             _shrink(msgs, 0.5)
+            continue
+        if r.status_code == 429 and ("per day" in r.text or "(RPD)" in r.text or "(TPD)" in r.text) \
+                and len(models) > 1:      # daily limit: switch model
+            print(f"Groq daily limit on {models[0]}, switching to {models[1]}")
+            models.pop(0)
             continue
         if r.status_code == 429:          # per-minute limit: wait and retry
             wait = float(r.headers.get("retry-after", "10") or 10)

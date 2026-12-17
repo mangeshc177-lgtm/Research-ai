@@ -119,7 +119,7 @@ def make_pptx(title: str, markdown: str) -> bytes:
     for sec in parse(markdown)[:25]:
         heading = sec["title"] or title
         bullets = sec["bullets"]
-        for k in range(0, max(len(bullets), 1 if not sec["tables"] else 0), 6):  # 6 bullets per slide
+        for k in range(0, len(bullets), 6):  # 6 bullets per slide; title-only sections are skipped
             n += 1
             s = prs.slides.add_slide(blank)
             frame(s, heading if k == 0 else heading + " (contd.)", n)
