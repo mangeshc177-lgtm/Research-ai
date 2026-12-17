@@ -16,6 +16,7 @@ from agent import generate_report, research_agent, run_agent
 from schemas import ChatRequest, ChatResponse
 from tools import get_verified_research_notes
 from docs import extract_text, markdown_to_pdf
+from media import make_audio, make_video
 from llm import chat, MODEL
 
 DOCS = OrderedDict()   # uploaded documents: doc_id -> {"name", "text"}
@@ -122,6 +123,38 @@ async def pdf(req: PdfRequest):
     data = await run_in_threadpool(markdown_to_pdf, req.title, req.markdown)
     return Response(content=data, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Report.pdf"'})
+
+
+class MediaRequest(BaseModel):
+    title: str = "Diamond AI Agent Report"
+    markdown: str
+    lang: str = "en"   # en, en-f, hi, mr
+
+
+# ---------------------------------------------------------------- NEW: report as MP3 audio
+@app.post("/audio")
+async def audio(req: MediaRequest):
+    if not req.markdown.strip():
+        raise HTTPException(status_code=400, detail="Nothing to read yet.")
+    try:
+        data = await run_in_threadpool(make_audio, req.title, req.markdown, req.lang)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Audio failed: {exc}")
+    return Response(content=data, media_type="audio/mpeg",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Audio.mp3"'})
+
+
+# ---------------------------------------------------------------- NEW: report as MP4 explainer video
+@app.post("/video")
+async def video(req: MediaRequest):
+    if not req.markdown.strip():
+        raise HTTPException(status_code=400, detail="Nothing to turn into a video yet.")
+    try:
+        data = await run_in_threadpool(make_video, req.title, req.markdown, req.lang)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Video failed: {exc}")
+    return Response(content=data, media_type="video/mp4",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Video.mp4"'})
 
 
 @app.get("/research")

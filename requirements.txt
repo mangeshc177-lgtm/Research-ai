@@ -10,3 +10,7 @@ python-docx
 openpyxl
 pandas
 fpdf2
+Pillow
+edge-tts
+gTTS
+imageio-ffmpeg

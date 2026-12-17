@@ -61,6 +61,40 @@ document.addEventListener("DOMContentLoaded", () => {
         a.remove();
     });
 
+    // NEW: audio and video downloads
+    async function downloadMedia(kind, button, fileName) {
+        if (!lastReport) { alert("Run a research first."); return; }
+        const old = button.textContent;
+        button.disabled = true;
+        button.textContent = kind === "video" ? "Making video (1-3 min)..." : "Making audio...";
+        try {
+            const r = await fetch("/" + kind, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: lastTopic.slice(0, 90) || "Diamond AI Agent Report",
+                    markdown: lastReport,
+                    lang: document.getElementById("mediaLang").value,
+                }),
+            });
+            if (!r.ok) { alert("Could not create the " + kind + ": " + (await r.text())); return; }
+            const blob = await r.blob();
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        } finally {
+            button.disabled = false;
+            button.textContent = old;
+        }
+    }
+    const audioBtn = document.getElementById("audioButton");
+    const videoBtn = document.getElementById("videoButton");
+    audioBtn.addEventListener("click", () => downloadMedia("audio", audioBtn, "Diamond_AI_Audio.mp3"));
+    videoBtn.addEventListener("click", () => downloadMedia("video", videoBtn, "Diamond_AI_Video.mp4"));
+
     // Input character counter
     topicInput.addEventListener("input", () => {
         const length = topicInput.value.length;
