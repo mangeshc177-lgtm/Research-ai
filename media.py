@@ -197,9 +197,10 @@ def make_video(title: str, markdown: str, lang: str = "en") -> bytes:
             png, mp3, mp4 = (os.path.join(d, f"s{i}.{x}") for x in ("png", "mp3", "mp4"))
             _slide_png(png, s, i, len(slides), title)
             _tts_to_file(s["narration"], mp3, lang)
-            subprocess.run([ff, "-y", "-loop", "1", "-i", png, "-i", mp3,
-                            "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast",
-                            "-pix_fmt", "yuv420p", "-r", "15", "-c:a", "aac", "-b:a", "128k",
+            subprocess.run([ff, "-y", "-threads", "1", "-loop", "1", "-i", png, "-i", mp3,
+                            "-c:v", "libx264", "-tune", "stillimage", "-preset", "ultrafast",
+                            "-threads", "1", "-x264-params", "rc-lookahead=0:ref=1:bframes=0",
+                            "-pix_fmt", "yuv420p", "-r", "5", "-c:a", "aac", "-b:a", "96k",
                             "-af", "apad=pad_dur=0.6", "-shortest", mp4],
                            check=True, capture_output=True)
             clips.append(mp4)
