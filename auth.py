@@ -57,7 +57,7 @@ button{background:#2563eb;color:#fff;font-weight:bold;cursor:pointer}a{color:#93
 async def login(msg: str = ""):
     body = f"""<h2>Diamond AI Agent</h2><p class=msg>{msg}</p>
     <a href='/auth/google'><button>Login with Google</button></a>
-    <hr><h3>New Learner? Ask Access </h3>
+    <hr><h3>New Learner? Request Access </h3>
     <div style="text-align:left; background:#1e293b; color:#ffffff; padding:12px; border-radius:10px; margin:12px 0; line-height:1.5;">
   <b>New here? Follow these 3 steps:</b><br><br>
     1. Fill your name and Gmail and tap <b>Send Request</b><br>
@@ -65,7 +65,7 @@ async def login(msg: str = ""):
     3. After approval, tap <b>Login with Google</b> with the same Gmail
 </div>
     <form method=post action='/request-access'>
-    <input name=name placeholder='your Name' required>
+    <input name=name placeholder='Your Name' required>
     <input name=email type=email placeholder='Gmail' required>
     <button>Send Request</button></form>"""
     return PAGE.replace("{body}", body)
@@ -98,9 +98,9 @@ async def google_callback(code: str = ""):
         row = find(email)
         if not row:
             sb("POST", "access_requests", {"name": name, "email": email})
-            row = {"status": "pending"}
-        if row["status"] != "approved":
-            return RedirectResponse("/login?msg=Tumchi+request+pending+aahe.+Sir+approve+kelyavar+login+kara.")
+            row = {"status": "Pending"}
+        if row["status"] != "Approved":
+            return RedirectResponse("/login?msg=Your request is pending.+login+after+approval.")
     resp = RedirectResponse("/")
     resp.set_cookie("session", make_cookie(email, name), httponly=True, secure=True, samesite="lax", max_age=60*60*24*30)
     return resp
@@ -124,7 +124,7 @@ async def admin(request: Request):
         <input type=hidden name=email value='{r['email']}'>
         <button name=status value=approved>Approve</button>
         <button name=status value=rejected>Reject</button></form><hr>"""
-    body = "<h2>Access Requests</h2><p>Approve kelyavar tyacha email Google Test users madhe pan taka.</p>" + (items or "<p>Request nahi.</p>")
+    body = "<h2>Access Requests</h2><p>After approval use same gmail for login</p>" + (items or "<p>No request.</p>")
     return PAGE.replace("{body}", body)
 
 @router.post("/admin/set")
@@ -137,8 +137,8 @@ async def admin_set(request: Request, email: str = Form(...), status: str = Form
 
 @router.get("/privacy", response_class=HTMLResponse)
 async def privacy():
-    return PAGE.replace("{body}", "<h2>Privacy Policy</h2><p>Diamond AI Agent fakt login sathi tumcha nav aani email vaparto.</p>")
+    return PAGE.replace("{body}", "<h2>Privacy Policy</h2><p>Diamond AI Agent request your name and email only for login use.</p>")
 
 @router.get("/terms", response_class=HTMLResponse)
 async def terms():
-    return PAGE.replace("{body}", "<h2>Terms</h2><p>Ha app Diamond Academy chya vidyarthyansathi aahe.</p>")
+    return PAGE.replace("{body}", "<h2>Terms</h2><p>This app is only for approved learners.</p>")
