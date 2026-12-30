@@ -62,7 +62,7 @@ async def login(msg: str = ""):
     <input name=name placeholder='Tumcha nav' required>
     <input name=email type=email placeholder='Gmail' required>
     <button>Request pathva</button></form>"""
-    return PAGE.format(body=body)
+    return PAGE.replace("{body}", body)
 
 @router.post("/request-access")
 async def request_access(name: str = Form(...), email: str = Form(...)):
@@ -119,7 +119,7 @@ async def admin(request: Request):
         <button name=status value=approved>Approve</button>
         <button name=status value=rejected>Reject</button></form><hr>"""
     body = "<h2>Access Requests</h2><p>Approve kelyavar tyacha email Google Test users madhe pan taka.</p>" + (items or "<p>Request nahi.</p>")
-    return PAGE.format(body=body)
+    return PAGE.replace("{body}", body)
 
 @router.post("/admin/set")
 async def admin_set(request: Request, email: str = Form(...), status: str = Form(...)):
@@ -131,8 +131,8 @@ async def admin_set(request: Request, email: str = Form(...), status: str = Form
 
 @router.get("/privacy", response_class=HTMLResponse)
 async def privacy():
-    return PAGE.format(body="<h2>Privacy Policy</h2><p>Diamond AI Agent fakt login sathi tumcha nav aani email vaparto.</p>")
+    return PAGE.replace("{body}", "<h2>Privacy Policy</h2><p>Diamond AI Agent fakt login sathi tumcha nav aani email vaparto.</p>")
 
 @router.get("/terms", response_class=HTMLResponse)
 async def terms():
-    return PAGE.format(body="<h2>Terms</h2><p>Ha app Diamond Academy chya vidyarthyansathi aahe.</p>")
+    return PAGE.replace("{body}", "<h2>Terms</h2><p>Ha app Diamond Academy chya vidyarthyansathi aahe.</p>")
