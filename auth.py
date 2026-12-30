@@ -126,7 +126,7 @@ async def admin(request: Request):
         <button name=status value=rejected>Reject</button></form><hr>"""
     body = "<h2>Access Requests</h2><p>After approval use same gmail for login</p>" + (items or "<p>No request.</p>")
     return PAGE.replace("{body}", body)
-
+<a href="/" style="color:#ffffff; text-decoration:none; font-weight:600;">← Back to Home</a><br><br>
 @router.post("/admin/set")
 async def admin_set(request: Request, email: str = Form(...), status: str = Form(...)):
     user = current_user(request)
