@@ -57,11 +57,17 @@ button{background:#2563eb;color:#fff;font-weight:bold;cursor:pointer}a{color:#93
 async def login(msg: str = ""):
     body = f"""<h2>Diamond AI Agent</h2><p class=msg>{msg}</p>
     <a href='/auth/google'><button>Login with Google</button></a>
-    <hr><h3>Navin vidyarthi? Access maga</h3>
+    <hr><h3>New Learner? Ask Access </h3>
+    <div style="text-align:left; background:#f5f5f5; padding:12px; border-radius:10px; margin:12px 0;">
+  <b>New here? Follow these 3 steps:</b><br><br>
+    1. Fill your name and Gmail and tap <b>Send Request</b><br>
+    2. Wait for Sir's approval<br>
+    3. After approval, tap <b>Login with Google</b> with the same Gmail
+</div>
     <form method=post action='/request-access'>
-    <input name=name placeholder='Tumcha nav' required>
+    <input name=name placeholder='your Name' required>
     <input name=email type=email placeholder='Gmail' required>
-    <button>Request pathva</button></form>"""
+    <button>Send Request</button></form>"""
     return PAGE.replace("{body}", body)
 
 @router.post("/request-access")
@@ -69,7 +75,7 @@ async def request_access(name: str = Form(...), email: str = Form(...)):
     email = email.strip().lower()
     if not find(email):
         sb("POST", "access_requests", {"name": name.strip(), "email": email})
-    return RedirectResponse("/login?msg=Request+pathavli.+Sir+approve+kelyavar+login+kara.", status_code=303)
+    return RedirectResponse("/login?msg=Request+sent.+login+after+approval.", status_code=303)
 
 @router.get("/auth/google")
 async def google_login():
