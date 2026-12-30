@@ -58,7 +58,7 @@ async def login(msg: str = ""):
     body = f"""<h2>Diamond AI Agent</h2><p class=msg>{msg}</p>
     <a href='/auth/google'><button>Login with Google</button></a>
     <hr><h3>New Learner? Ask Access </h3>
-    <div style="text-align:left; background:#f5f5f5; padding:12px; border-radius:10px; margin:12px 0;">
+    <div style="text-align:left; background:#1e293b; color:#ffffff; padding:12px; border-radius:10px; margin:12px 0; line-height:1.5;">
   <b>New here? Follow these 3 steps:</b><br><br>
     1. Fill your name and Gmail and tap <b>Send Request</b><br>
     2. Wait for Sir's approval<br>
