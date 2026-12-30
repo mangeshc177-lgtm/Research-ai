@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, base64, urllib.parse, urllib.request
+import os, json, hmac, hashlib, base64, urllib.parse, urllib.request, html
 from fastapi import APIRouter, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -55,15 +55,15 @@ button{background:#2563eb;color:#fff;font-weight:bold;cursor:pointer}a{color:#93
 
 @router.get("/login", response_class=HTMLResponse)
 async def login(msg: str = ""):
-    body = f"""<h2>Diamond AI Agent</h2><p class=msg>{msg}</p>
+    body = f"""<h2>Diamond AI Agent</h2><p class=msg>{html.escape(msg)}</p>
     <a href='/auth/google'><button>Login with Google</button></a>
-    <hr><h3>New Learner? Request Access </h3>
-    <div style="text-align:left; background:#1e293b; color:#ffffff; padding:12px; border-radius:10px; margin:12px 0; line-height:1.5;">
-  <b>New here? Follow these 3 steps:</b><br><br>
+    <hr><h3>New Learner? Request Access</h3>
+    <div style="text-align:left;background:#0f172a;color:#ffffff;padding:12px;border-radius:10px;margin:12px 0;line-height:1.5;">
+    <b>New here? Follow these 3 steps:</b><br><br>
     1. Fill your name and Gmail and tap <b>Send Request</b><br>
     2. Wait for Sir's approval<br>
     3. After approval, tap <b>Login with Google</b> with the same Gmail
-</div>
+    </div>
     <form method=post action='/request-access'>
     <input name=name placeholder='Your Name' required>
     <input name=email type=email placeholder='Gmail' required>
@@ -74,8 +74,8 @@ async def login(msg: str = ""):
 async def request_access(name: str = Form(...), email: str = Form(...)):
     email = email.strip().lower()
     if not find(email):
-        sb("POST", "access_requests", {"name": name.strip(), "email": email})
-    return RedirectResponse("/login?msg=Request+sent.+login+after+approval.", status_code=303)
+        sb("POST", "access_requests", {"name": name.strip(), "email": email, "status": "Pending"})
+    return RedirectResponse("/login?msg=Request+sent.+Please+log+in+after+approval.", status_code=303)
 
 @router.get("/auth/google")
 async def google_login():
@@ -97,10 +97,10 @@ async def google_callback(code: str = ""):
     if email != ADMIN:
         row = find(email)
         if not row:
-            sb("POST", "access_requests", {"name": name, "email": email})
+            sb("POST", "access_requests", {"name": name, "email": email, "status": "Pending"})
             row = {"status": "Pending"}
-        if row["status"] != "Approved":
-            return RedirectResponse("/login?msg=Your request is pending.+login+after+approval.")
+        if str(row.get("status", "")).strip().lower() != "approved":
+            return RedirectResponse("/login?msg=Your+request+is+pending.+Please+log+in+after+approval.")
     resp = RedirectResponse("/")
     resp.set_cookie("session", make_cookie(email, name), httponly=True, secure=True, samesite="lax", max_age=60*60*24*30)
     return resp
@@ -119,25 +119,30 @@ async def admin(request: Request):
     rows = sb("GET", "access_requests?select=*&order=created_at.desc")
     items = ""
     for r in rows:
-        items += f"""<p><b>{r['name']}</b><br>{r['email']}<br>Status: {r['status']}</p>
-        <form method=post action='/admin/set' style='display:inline'>
-        <input type=hidden name=email value='{r['email']}'>
-        <button name=status value=approved>Approve</button>
-        <button name=status value=rejected>Reject</button></form><hr>"""
-    body = "<h2>Access Requests</h2><p>After approval, ask the learner to log in with the same Gmail.</p>" + (items or "<p>No request.</p>")
+        name = html.escape(str(r.get("name", "")))
+        email = html.escape(str(r.get("email", "")))
+        status = html.escape(str(r.get("status", "Pending")))
+        items += f"""<p><b>{name}</b><br>{email}<br>Status: {status}</p>
+        <form method=post action='/admin/set'>
+        <input type=hidden name=email value='{email}'>
+        <button name=status value=Approved>Approve</button>
+        <button name=status value=Rejected>Reject</button></form><hr>"""
+    body = "<a href='/' style='color:#93c5fd;text-decoration:none;font-weight:600;'>← Back to Home</a><h2>Access Requests</h2><p>After approval, ask the learner to log in with the same Gmail.</p>" + (items or "<p>No pending requests.</p>")
     return PAGE.replace("{body}", body)
-<a href="/" style="color:#ffffff; text-decoration:none; font-weight:600;">← Back to Home</a><br><br>
+
 @router.post("/admin/set")
 async def admin_set(request: Request, email: str = Form(...), status: str = Form(...)):
     user = current_user(request)
     if not user or user["email"] != ADMIN:
         raise HTTPException(status_code=403)
-    sb("PATCH", "access_requests?email=eq." + urllib.parse.quote(email), {"status": status})
+    if status not in ("Approved", "Rejected"):
+        raise HTTPException(status_code=400)
+    sb("PATCH", "access_requests?email=eq." + urllib.parse.quote(email.strip().lower()), {"status": status})
     return RedirectResponse("/admin", status_code=303)
 
 @router.get("/privacy", response_class=HTMLResponse)
 async def privacy():
-    return PAGE.replace("{body}", "<h2>Privacy Policy</h2><p>Diamond AI Agent request your name and email only for login use.</p>")
+    return PAGE.replace("{body}", "<h2>Privacy Policy</h2><p>Diamond AI Agent requests your name and email only for login purposes.</p>")
 
 @router.get("/terms", response_class=HTMLResponse)
 async def terms():
