@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 import uuid
 from collections import OrderedDict
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from agent import generate_report, research_agent, run_agent
@@ -17,11 +17,10 @@ from schemas import ChatRequest, ChatResponse
 from tools import get_verified_research_notes
 from docs import extract_text, markdown_to_pdf
 from media import make_audio, make_video
-from office import make_pptx, make_powerbi_xlsx
 from llm import chat, MODEL
+from auth import router as auth_router, current_user, require_user
 
-DOCS = OrderedDict()   # uploaded documents: doc_id -> {"name", "text"}
-
+DOCS = OrderedDict()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,12 +28,8 @@ async def lifespan(app: FastAPI):
     yield
     print("Shutting down Research AI server")
 
-
-app = FastAPI(
-    title="Research AI Agent",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+app = FastAPI(title="Research AI Agent", version="1.0.0", lifespan=lifespan)
+app.include_router(auth_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -43,42 +38,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Frontend files can sit in a "frontend" folder or next to main.py
 FRONTEND_DIR = "frontend" if os.path.isdir("frontend") else "."
 FRONTEND_FILES = {"index.html", "app.js", "style.css"}
 
-
-@app.get("/static/{name}")
+@app.get("/static/{name}", dependencies=[Depends(require_user)])
 async def static_file(name: str):
     if name not in FRONTEND_FILES:
         raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(os.path.join(FRONTEND_DIR, name))
 
-
 @app.get("/")
-async def home():
+async def home(request: Request):
+    if not current_user(request):
+        return RedirectResponse("/login")
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
-
 
 @app.get("/health")
 async def health():
     return {"status": "healthy"}
 
-
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_user)])
 async def chat_endpoint(request: ChatRequest):
     if not request.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
-
     try:
         result = await run_in_threadpool(run_agent, request.message)
         return ChatResponse(response=result)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
-
-# ---------------------------------------------------------------- NEW: upload a document
-@app.post("/upload")
+@app.post("/upload", dependencies=[Depends(require_user)])
 async def upload(file: UploadFile = File(...)):
     data = await file.read()
     if len(data) > 10 * 1024 * 1024:
@@ -93,9 +82,7 @@ async def upload(file: UploadFile = File(...)):
         DOCS.popitem(last=False)
     return {"doc_id": doc_id, "name": file.filename, "chars": len(text)}
 
-
 def document_report(topic: str, doc: dict) -> str:
-    """Write the report straight from the uploaded document (no web search needed)."""
     text = doc["text"][:14000]
     response = chat(
         model=MODEL,
@@ -110,108 +97,50 @@ def document_report(topic: str, doc: dict) -> str:
     )
     return response.message.content
 
-
-# ---------------------------------------------------------------- file links
-# Inside Google Sites the app runs in a frame where direct downloads are often blocked.
-# With ?link=1 a route keeps the file for a while and returns a link the browser opens in a new tab.
-FILES = OrderedDict()   # file_id -> (bytes, media_type, filename)
-
-
-def _deliver(data: bytes, media_type: str, filename: str, link: bool):
-    if not link:
-        return Response(content=data, media_type=media_type,
-                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
-    file_id = uuid.uuid4().hex
-    FILES[file_id] = (data, media_type, filename)
-    while len(FILES) > 8:   # keep memory small on the free server
-        FILES.popitem(last=False)
-    return {"url": f"/file/{file_id}", "name": filename}
-
-
-@app.get("/file/{file_id}")
-async def get_file(file_id: str):
-    item = FILES.get(file_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="This file has expired. Please create it again.")
-    data, media_type, filename = item
-    return Response(content=data, media_type=media_type,
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
-
-
 class PdfRequest(BaseModel):
     title: str = "Diamond AI Agent Report"
     markdown: str
 
-
-# ---------------------------------------------------------------- NEW: download any report as PDF
-@app.post("/pdf")
-async def pdf(req: PdfRequest, link: bool = False):
+@app.post("/pdf", dependencies=[Depends(require_user)])
+async def pdf(req: PdfRequest):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to download yet.")
     data = await run_in_threadpool(markdown_to_pdf, req.title, req.markdown)
-    return _deliver(data, "application/pdf", "Diamond_AI_Report.pdf", link)
-
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Report.pdf"'})
 
 class MediaRequest(BaseModel):
     title: str = "Diamond AI Agent Report"
     markdown: str
-    lang: str = "en"   # en, en-f, hi, mr
+    lang: str = "en"
 
-
-# ---------------------------------------------------------------- NEW: report as MP3 audio
-@app.post("/audio")
-async def audio(req: MediaRequest, link: bool = False):
+@app.post("/audio", dependencies=[Depends(require_user)])
+async def audio(req: MediaRequest):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to read yet.")
     try:
         data = await run_in_threadpool(make_audio, req.title, req.markdown, req.lang)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio failed: {exc}")
-    return _deliver(data, "audio/mpeg", "Diamond_AI_Audio.mp3", link)
+    return Response(content=data, media_type="audio/mpeg",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Audio.mp3"'})
 
-
-# ---------------------------------------------------------------- NEW: report as MP4 explainer video
-@app.post("/video")
-async def video(req: MediaRequest, link: bool = False):
+@app.post("/video", dependencies=[Depends(require_user)])
+async def video(req: MediaRequest):
     if not req.markdown.strip():
         raise HTTPException(status_code=400, detail="Nothing to turn into a video yet.")
     try:
         data = await run_in_threadpool(make_video, req.title, req.markdown, req.lang)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video failed: {exc}")
-    return _deliver(data, "video/mp4", "Diamond_AI_Video.mp4", link)
+    return Response(content=data, media_type="video/mp4",
+                    headers={"Content-Disposition": 'attachment; filename="Diamond_AI_Video.mp4"'})
 
-
-# ---------------------------------------------------------------- NEW: report as PowerPoint
-@app.post("/ppt")
-async def ppt(req: PdfRequest, link: bool = False):
-    if not req.markdown.strip():
-        raise HTTPException(status_code=400, detail="Nothing to turn into slides yet.")
-    try:
-        data = await run_in_threadpool(make_pptx, req.title, req.markdown)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"PowerPoint failed: {exc}")
-    return _deliver(data, "application/vnd.openxmlformats-officedocument.presentationml.presentation", "Diamond_AI_Slides.pptx", link)
-
-
-# ---------------------------------------------------------------- NEW: report as Power BI-ready Excel
-@app.post("/powerbi")
-async def powerbi(req: PdfRequest, link: bool = False):
-    if not req.markdown.strip():
-        raise HTTPException(status_code=400, detail="Nothing to export yet.")
-    try:
-        data = await run_in_threadpool(make_powerbi_xlsx, req.title, req.markdown)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Power BI export failed: {exc}")
-    return _deliver(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Diamond_AI_PowerBI_Data.xlsx", link)
-
-
-@app.get("/research")
+@app.get("/research", dependencies=[Depends(require_user)])
 async def research(topic: str, doc_id: str = ""):
     if not topic.strip():
         raise HTTPException(status_code=400, detail="Topic parameter is required.")
     doc = DOCS.get(doc_id) if doc_id else None
-
     loop = asyncio.get_running_loop()
     queue = asyncio.Queue()
 
@@ -225,7 +154,6 @@ async def research(topic: str, doc_id: str = ""):
             report = document_report(topic, doc)
             progress_callback({"type": "complete", "report": report})
             return report
-        # research_agent already writes the report and streams it; reuse it
         report = research_agent(user_request=topic, max_steps=15, progress_callback=progress_callback)
         if not report:
             raise ValueError("No verified findings collected during research.")
@@ -233,19 +161,16 @@ async def research(topic: str, doc_id: str = ""):
 
     async def event_stream():
         task = asyncio.create_task(asyncio.to_thread(run_pipeline))
-
         while True:
             if task.done() and queue.empty():
                 break
-
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=0.5)
                 yield f"data: {json.dumps(event)}\n\n"
             except asyncio.TimeoutError:
                 continue
-
         try:
-            await task  # the 'complete' event was already streamed by the agent
+            await task
         except Exception as err:
             yield f"data: {json.dumps({'type': 'error', 'message': str(err)})}\n\n"
 
