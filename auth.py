@@ -14,7 +14,7 @@ REDIRECT = "https://research-ai-vlk7.onrender.com/auth/google/callback"
 def sb(method, path, body=None):
     req = urllib.request.Request(SB + "/rest/v1/" + path, method=method,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={"apikey": SBKEY,
+        headers={"apikey": SBKEY, "Authorization": "Bearer " + SBKEY,
                  "Content-Type": "application/json", "Prefer": "return=representation"})
     with urllib.request.urlopen(req) as r:
         data = r.read()
