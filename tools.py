@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlparse
 
@@ -15,51 +16,135 @@ def clear_research_notes() -> None:
     _RESEARCH_NOTES.clear()
 
 
+_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+       "Accept-Language": "en-IN,en;q=0.9"}
+
+
+def _bing_url(href: str) -> str:
+    """Bing wraps results in bing.com/ck/a?...&u=a1<base64>. Unwrap to the real page."""
+    import base64
+    try:
+        p = urlparse(href)
+        if "bing.com" in p.netloc and p.path.startswith("/ck/"):
+            u = parse_qs(p.query).get("u", [""])[0]
+            if u.startswith("a1"):
+                b = u[2:]
+                return base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode("utf-8", "ignore")
+    except Exception:
+        pass
+    return href
+
+
+def _search_bing(query, n):
+    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "en"}, headers=_UA, timeout=15)
+    soup = BeautifulSoup(r.text, "html.parser")
+    out = []
+    for li in soup.select("li.b_algo")[:n]:
+        a = li.select_one("h2 a")
+        if not a:
+            continue
+        snip = li.select_one(".b_caption p") or li.select_one("p")
+        out.append({"title": a.get_text(" ", strip=True), "url": _bing_url(a.get("href", "")),
+                    "snippet": snip.get_text(" ", strip=True) if snip else ""})
+    return out
+
+
+def _search_ddg(query, n):
+    r = requests.get("https://html.duckduckgo.com/html/", params={"q": query}, headers=_UA, timeout=15)
+    soup = BeautifulSoup(r.text, "html.parser")
+    out = []
+    for result in soup.select(".result")[:n]:
+        a = result.select_one(".result__a")
+        if not a:
+            continue
+        raw = a.get("href", "")
+        p = urlparse(raw)
+        url = parse_qs(p.query).get("uddg", [raw])[0] if "duckduckgo.com" in p.netloc else raw
+        snip = result.select_one(".result__snippet")
+        out.append({"title": a.get_text(" ", strip=True), "url": url,
+                    "snippet": snip.get_text(" ", strip=True) if snip else ""})
+    return out
+
+
+def _search_news(query, n):
+    r = requests.get("https://news.google.com/rss/search",
+                     params={"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"}, headers=_UA, timeout=15)
+    soup = BeautifulSoup(r.text, "xml")
+    out = []
+    for item in soup.find_all("item")[:n]:
+        title = item.title.get_text(strip=True) if item.title else ""
+        link = item.find("link")
+        url = link.get_text(strip=True) if link else ""
+        date = item.pubdate.get_text(strip=True) if item.find("pubdate") else ""
+        out.append({"title": title, "url": url, "snippet": f"News ({date}): {title}"})
+    return out
+
+
+def _search_bing_news(query, n):
+    r = requests.get("https://www.bing.com/news/search",
+                     params={"q": query, "format": "rss"}, headers=_UA, timeout=15)
+    soup = BeautifulSoup(r.text, "xml")
+    out = []
+    for item in soup.find_all("item")[:n]:
+        title = item.title.get_text(strip=True) if item.title else ""
+        link = item.find("link")
+        url = link.get_text(strip=True) if link else ""
+        date = item.pubdate.get_text(strip=True) if item.find("pubdate") else ""
+        desc = item.description.get_text(" ", strip=True) if item.find("description") else ""
+        out.append({"title": title, "url": url, "snippet": (desc or f"News ({date}): {title}")[:400]})
+    return out
+
+
+def _search_wiki(query, n):
+    r = requests.get("https://en.wikipedia.org/w/api.php",
+                     params={"action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": n},
+                     headers={"User-Agent": "DiamondAIAgent/1.0 (mangeshc177@gmail.com)"}, timeout=15)
+    out = []
+    for h in r.json().get("query", {}).get("search", []):
+        snip = BeautifulSoup(h.get("snippet", ""), "html.parser").get_text(" ", strip=True)
+        out.append({"title": h["title"], "url": "https://en.wikipedia.org/wiki/" + h["title"].replace(" ", "_"),
+                    "snippet": snip})
+    return out
+
+
 def search_web(query: str, max_results: int = 5) -> List[Dict[str, str]]:
-    """Search the web using DuckDuckGo HTML UI."""
+    """Search the web. Tries Bing News, Google News, Wikipedia, Bing, then DuckDuckGo,
+    because free servers (Render) are often blocked by one engine."""
     try:
         max_results = int(max_results)
     except (ValueError, TypeError):
         max_results = 5
+    max_results = max(1, min(max_results, 8))
 
-    try:
-        response = requests.get(
-            "https://html.duckduckgo.com/html/",
-            params={"q": query},
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            timeout=15
-        )
-        response.raise_for_status()
-    except requests.exceptions.RequestException as err:
-        return [{"error": f"Failed to perform search: {str(err)}"}]
+    stop = {"the", "a", "an", "of", "for", "and", "or", "in", "on", "to", "is", "are",
+            "what", "who", "how", "why", "when", "where", "latest", "news", "about"}
+    words = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", query) if w.lower() not in stop]
 
-    soup = BeautifulSoup(response.text, "html.parser")
-    results = []
+    def relevant(item):
+        text = (item.get("title", "") + " " + item.get("snippet", "")).lower()
+        return not words or any(w in text for w in words)
 
-    for result in soup.select(".result")[:max_results]:
-        title_elem = result.select_one(".result__title")
-        link_elem = result.select_one(".result__a")
-        snippet_elem = result.select_one(".result__snippet")
-
-        if not link_elem:
+    results, errors, seen = [], [], set()
+    for name, engine in (("bing-news", _search_bing_news), ("google-news", _search_news),
+                         ("wikipedia", _search_wiki), ("bing", _search_bing),
+                         ("duckduckgo", _search_ddg)):
+        try:
+            found = [x for x in engine(query, max_results)
+                     if x.get("url", "").startswith("http") and relevant(x)]
+        except Exception as err:
+            errors.append(f"{name}: {err}")
             continue
-
-        raw_url = link_elem.get("href", "")
-        parsed = urlparse(raw_url)
-        
-        if "duckduckgo.com" in parsed.netloc:
-            qs = parse_qs(parsed.query)
-            clean_url = qs.get("uddg", [raw_url])[0]
-        else:
-            clean_url = raw_url
-
-        results.append({
-            "title": title_elem.get_text(" ", strip=True) if title_elem else "",
-            "url": clean_url,
-            "snippet": snippet_elem.get_text(" ", strip=True) if snippet_elem else ""
-        })
-
-    return results
+        for item in found:
+            key = item.get("url", "").split("?")[0]
+            if key and key not in seen:
+                seen.add(key)
+                results.append(item)
+        if len(results) >= 3:
+            break
+    if not results:
+        return [{"error": "No search results. Try a shorter query. " + "; ".join(errors)}]
+    return results[:max_results + 3]
 
 
 def read_webpage(url: str) -> str:
